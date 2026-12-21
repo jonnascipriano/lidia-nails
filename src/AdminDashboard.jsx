@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { calcularHorarioTermino } from "./horarios";
+import { calcularHorarioTermino, filtrarHorariosDisponiveis } from "./horarios";
 import servicos from "./servicos";
 import {
     atualizarAgendamento,
@@ -289,14 +289,13 @@ export default function AdminDashboard({ activeTab }) {
         const horariosDoDiaManual = Object.prototype.hasOwnProperty.call(diasCustomizados, dataManual)
             ? diasCustomizados[dataManual]
             : horariosDisponiveis;
-        const inicioNovoAgendamento = horarioManual ? converterParaMinutos(horarioManual) : -1;
-        const fimNovoAgendamento = inicioNovoAgendamento + duracao;
-        const temConflito = agendamentos.some((agendamento) => {
-            if (agendamento.data !== dataManual) return false;
-            const inicioAgendado = converterParaMinutos(agendamento.horario);
-            const fimAgendado = inicioAgendado + (Number(agendamento.duracao) || 15);
-            return inicioNovoAgendamento < fimAgendado && fimNovoAgendamento > inicioAgendado;
-        });
+        const temConflito = Boolean(horarioManual) && filtrarHorariosDisponiveis({
+            horarios: [horarioManual],
+            agendamentos,
+            data: dataManual,
+            duracao,
+            servicos,
+        }).length === 0;
 
         if (!servicoManual) {
             alert("Selecione um serviço antes de escolher o horário.");
@@ -374,16 +373,18 @@ export default function AdminDashboard({ activeTab }) {
             ? diasCustomizados[dataManual]
             : horariosDisponiveis
         : [];
-    const horariosDisponiveisManuais = dataManual >= dataHojeStr && !diasFechados.includes(dataManual)
-        ? horariosBaseManual.filter((horario) => {
-            const inicioNovoAgendamento = converterParaMinutos(horario);
-            const fimNovoAgendamento = inicioNovoAgendamento + (Number(duracaoManual) || 15);
-            return !agendamentos.some((agendamento) => {
-                if (agendamento.data !== dataManual) return false;
-                const inicioAgendado = converterParaMinutos(agendamento.horario);
-                const fimAgendado = inicioAgendado + (Number(agendamento.duracao) || 15);
-                return inicioNovoAgendamento < fimAgendado && fimNovoAgendamento > inicioAgendado;
-            });
+    const duracaoManualValida = Number.isInteger(Number(duracaoManual)) && Number(duracaoManual) > 0;
+    const horariosDisponiveisManuais = dataManual >= dataHojeStr
+        && !diasFechados.includes(dataManual)
+        && !carregandoAgendamentos
+        && !erroAgendamentos
+        && duracaoManualValida
+        ? filtrarHorariosDisponiveis({
+            horarios: horariosBaseManual,
+            agendamentos,
+            data: dataManual,
+            duracao: duracaoManual,
+            servicos,
         })
         : [];
     const agendamentoManualFuturo = dataManual >= dataHojeStr;
@@ -768,6 +769,18 @@ export default function AdminDashboard({ activeTab }) {
                                         <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
                                             Não é possível consultar os horários enquanto a configuração da agenda não carregar.
                                         </p>
+                                    ) : carregandoAgendamentos ? (
+                                        <p className="rounded-xl bg-primary p-4 text-sm text-info">
+                                            Carregando agendamentos para conferir os horários disponíveis...
+                                        </p>
+                                    ) : erroAgendamentos ? (
+                                        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                                            Não é possível consultar os horários enquanto os agendamentos não carregarem.
+                                        </p>
+                                    ) : !duracaoManualValida ? (
+                                        <p className="rounded-xl bg-primary p-4 text-sm text-info">
+                                            Informe uma duração válida para ver os horários disponíveis.
+                                        </p>
                                     ) : (
                                         <>
                                             <p className="mb-2 text-sm font-medium text-gray-700">Horários disponíveis</p>
@@ -844,7 +857,10 @@ export default function AdminDashboard({ activeTab }) {
                                 min="1"
                                 step="1"
                                 value={duracaoManual}
-                                onChange={(event) => setDuracaoManual(event.target.value)}
+                                onChange={(event) => {
+                                    setDuracaoManual(event.target.value);
+                                    setHorarioManual("");
+                                }}
                                 required
                                 className="mt-1 box-border w-full min-w-0 rounded-xl border border-gray-300 bg-gray-50 p-3"
                             />
@@ -853,7 +869,7 @@ export default function AdminDashboard({ activeTab }) {
                             <p role="status" className="min-w-0 break-words text-sm text-green-700">{mensagemCadastroManual}</p>
                             <button
                                 type="submit"
-                                disabled={salvandoAgendamento || (agendamentoManualFuturo && (carregandoConfiguracao || Boolean(erroConfiguracao)))}
+                                disabled={salvandoAgendamento || (agendamentoManualFuturo && (carregandoConfiguracao || Boolean(erroConfiguracao) || carregandoAgendamentos || Boolean(erroAgendamentos)))}
                                 className="w-full shrink-0 rounded-xl bg-destaque px-6 py-3 font-semibold text-white transition hover:scale-[1.02] sm:w-auto"
                             >
                                 {salvandoAgendamento
